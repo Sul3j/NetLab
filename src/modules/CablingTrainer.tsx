@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Cable, CircleCheck, CircleX, Play, RotateCcw, Timer, Zap } from 'lucide-react';
-import { Badge, Button, cx, Hint, Section, Select, Tabs } from '../components/ui';
+import { Badge, Button, cx, Hint, Select, Tabs } from '../components/ui';
 import {
   DIAG_LABEL,
   diagCase,
@@ -25,7 +25,7 @@ import {
   type TestResult,
   type Wire,
 } from './cabling';
-import { fmtTime, newSeed, rngFrom, useStats } from './common';
+import { fmtTime, newSeed, PASS, rngFrom, useStats } from './common';
 
 // ---------------------------------------------------------------- elementy graficzne
 function wireBg(w: Wire) {
@@ -254,6 +254,7 @@ function PracticeMode() {
   const e = useEnd();
   const [checked, setChecked] = useState(false);
   const record = useStats((s) => s.record);
+  const addRun = useStats((s) => s.addRun);
   const errs = endErrors(e.end, std);
   return (
     <div className="space-y-4">
@@ -277,10 +278,12 @@ function PracticeMode() {
         </Button>
         <Button
           variant="success"
-          disabled={e.used.size < 8}
+          disabled={e.used.size < 8 || checked}
           onClick={() => {
             setChecked(true);
             record(`cabling:${std}:${target}`, errs.length === 0);
+            // z włączoną naklejką kolorów to przepisywanie, a nie sprawdzian
+            if (!guide || target === 'plug') addRun({ module: 'cabling', key: `cabling:${std}:${target}`, title: `Zarabianie T568${std}: ${TARGET_LABEL[target]}`, percent: Math.round(((8 - errs.length) / 8) * 100) });
           }}
         >
           <CircleCheck size={15} /> Sprawdź
@@ -309,7 +312,8 @@ function PracticeMode() {
           </div>
         )}
       </div>
-      <Section title="Ściąga: kolejność żył (pin 1 → 8)">
+      <details className="rounded-lg border border-slate-800 bg-slate-900/50 p-3 [&>*+*]:mt-3">
+        <summary className="text-sm font-semibold text-slate-200 cursor-pointer">Ściąga: kolejność żył (pin 1 → 8)</summary>
         {(['B', 'A'] as Std[]).map((s) => (
           <div key={s} className="flex items-center gap-2 text-xs">
             <span className="w-14 font-semibold">T568{s}</span>
@@ -321,7 +325,7 @@ function PracticeMode() {
           </div>
         ))}
         <div className="text-[11px] text-slate-500">T568A różni się od T568B zamianą par: pomarańczowej (1-2 w B) i zielonej (3-6 w B). Kabel prosty: oba końce tą samą normą, skrosowany: jeden koniec A, drugi B.</div>
-      </Section>
+      </details>
     </div>
   );
 }
@@ -418,6 +422,7 @@ function TimedMode() {
 }
 
 // ---------------------------------------------------------------- tryb: diagnoza testerem
+const DIAG_SERIES = 10;
 function DiagnoseMode() {
   const [seed, setSeed] = useState(newSeed);
   const c: DiagCase = useMemo(() => diagCase(rngFrom(seed)), [seed]);
@@ -427,8 +432,10 @@ function DiagnoseMode() {
   const [answer, setAnswer] = useState<Diagnosis | null>(null);
   const [score, setScore] = useState({ ok: 0, all: 0 });
   const record = useStats((s) => s.record);
+  const addRun = useStats((s) => s.addRun);
   const onDone = useMemo(() => () => setRunning(false), []);
   const next = () => {
+    if (score.all >= DIAG_SERIES) setScore({ ok: 0, all: 0 });
     setSeed(newSeed());
     setAnswer(null);
     setRunning(true);
@@ -441,7 +448,7 @@ function DiagnoseMode() {
         </div>
         <div className="flex-1" />
         <Badge color="sky">
-          wynik: {score.ok}/{score.all}
+          seria: {score.all}/{DIAG_SERIES} · poprawne {score.ok}
         </Badge>
         <Button size="sm" variant="ghost" onClick={() => setRunning(true)} disabled={running}>
           <Play size={13} /> Test ponownie
@@ -457,7 +464,9 @@ function DiagnoseMode() {
             onClick={() => {
               setAnswer(o);
               const ok = o === c.answer;
-              setScore((s) => ({ ok: s.ok + (ok ? 1 : 0), all: s.all + 1 }));
+              const s = { ok: score.ok + (ok ? 1 : 0), all: score.all + 1 };
+              setScore(s);
+              if (s.all === DIAG_SERIES) addRun({ module: 'cabling', title: `Diagnoza testerem (${DIAG_SERIES} kabli)`, percent: Math.round((s.ok / s.all) * 100) });
               record(`cabling-diag:${c.answer}`, ok);
             }}
             className={cx(
@@ -476,8 +485,13 @@ function DiagnoseMode() {
             <Connector end={c.a} target="plug" label="Koniec A (podgląd po rozcięciu)" />
             <Connector end={c.b} target="plug" label="Koniec B" />
           </div>
+          {score.all >= DIAG_SERIES && (
+            <Hint tone={score.ok / score.all >= PASS / 100 ? 'ok' : 'warn'}>
+              Koniec serii: {score.ok}/{score.all} poprawnych diagnoz. Wynik zapisano w historii.
+            </Hint>
+          )}
           <Button variant="primary" onClick={next}>
-            Następny kabel
+            {score.all >= DIAG_SERIES ? 'Nowa seria' : 'Następny kabel'}
           </Button>
         </div>
       )}

@@ -14,7 +14,9 @@ export type QKind =
   | 'subnet-nth'
   | 'subnet-mask'
   | 'subnets-count'
-  | 'same-net';
+  | 'same-net'
+  | 'hosts-mask'
+  | 'host-valid';
 
 export const QKIND_LABEL: Record<QKind, string> = {
   network: 'Adres sieci',
@@ -29,6 +31,8 @@ export const QKIND_LABEL: Record<QKind, string> = {
   'subnet-mask': 'Podział na podsieci — maska',
   'subnets-count': 'Liczba podsieci',
   'same-net': 'Czy w tej samej sieci?',
+  'hosts-mask': 'Dobór maski do liczby hostów',
+  'host-valid': 'Czy to poprawny adres hosta?',
 };
 export const ALL_KINDS = Object.keys(QKIND_LABEL) as QKind[];
 
@@ -66,9 +70,11 @@ function binExplain(ip: number, p: number): string[] {
 export function genQuestion(r: Rng, kind: QKind = pick(r, ALL_KINDS)): Question {
   const p = int(r, 24, 30);
   const m = prefixToMask(p);
-  const ip = randIp(r);
-  const net = networkOf(ip, m);
-  const bc = broadcastOf(ip, m);
+  const seedIp = randIp(r);
+  const net = networkOf(seedIp, m);
+  const bc = broadcastOf(seedIp, m);
+  // adres w pytaniu ma być adresem hosta, a nie adresem sieci ani rozgłoszeniowym
+  const ip = Math.min(bc - 1, Math.max(net + 1, seedIp));
   const cidr = `${ipToStr(ip)}/${p}`;
   const ipQ = (text: string, ans: number, extra: string[] = []): Question => ({ kind, text, answer: ipToStr(ans), placeholder: 'np. 192.168.1.0', explain: [...binExplain(ip, p), ...extra] });
   switch (kind) {
@@ -165,8 +171,9 @@ export function genQuestion(r: Rng, kind: QKind = pick(r, ALL_KINDS)): Question 
     case 'same-net': {
       const same = r() < 0.5;
       const size = 2 ** (32 - p);
-      let other = net + int(r, 1, Math.max(1, size - 2));
-      if (!same) other = (net + size * (r() < 0.5 ? 1 : -1) + int(r, 1, Math.max(1, size - 2))) >>> 0;
+      let other = net + int(r, 1, size - 2);
+      if (other === ip) other = ip === bc - 1 ? net + 1 : ip + 1;
+      if (!same) other = (net + size * (r() < 0.5 ? 1 : -1) + int(r, 1, size - 2)) >>> 0;
       const isSame = networkOf(other, m) === net;
       return {
         kind,
@@ -175,6 +182,28 @@ export function genQuestion(r: Rng, kind: QKind = pick(r, ALL_KINDS)): Question 
         placeholder: '',
         choices: ['tak', 'nie'],
         explain: [`Sieć ${ipToStr(ip)}/${p} → ${ipToStr(net)}`, `Sieć ${ipToStr(other)}/${p} → ${ipToStr(networkOf(other, m))}`, isSame ? 'Ten sam adres sieci → komunikacja bez rutera' : 'Różne adresy sieci → potrzebny ruter (brama)'],
+      };
+    }
+    case 'hosts-mask': {
+      const need = int(r, Math.max(2, hostsOf(p + 1) + 1), hostsOf(p));
+      return {
+        kind,
+        text: `W sieci ma pracować ${need} ${need === 1 ? 'urządzenie' : need % 10 >= 2 && need % 10 <= 4 && (need % 100 < 12 || need % 100 > 14) ? 'urządzenia' : 'urządzeń'} (razem z interfejsem rutera). Podaj najmniejszą wystarczającą sieć — jako maskę dziesiętną lub prefiks.`,
+        answer: ipToStr(m),
+        placeholder: '255.255.255.x lub /n',
+        explain: [`Szukamy najmniejszego h, dla którego 2^h − 2 ≥ ${need}: h = ${32 - p} (2^${32 - p} − 2 = ${hostsOf(p)})`, `Prefiks: 32 − ${32 - p} = /${p} → ${ipToStr(m)}`, `Mniejsza sieć /${p + 1} pomieści tylko ${hostsOf(p + 1)}`],
+      };
+    }
+    case 'host-valid': {
+      const t = pick(r, ['host', 'host', 'net', 'bc'] as const);
+      const a = t === 'host' ? ip : t === 'net' ? net : bc;
+      return {
+        kind,
+        text: `Czy adres ${ipToStr(a)}/${p} można przypisać karcie sieciowej komputera?`,
+        answer: t === 'host' ? 'tak' : 'nie',
+        placeholder: '',
+        choices: ['tak', 'nie'],
+        explain: [`Adres sieci: ${ipToStr(net)}, rozgłoszeniowy: ${ipToStr(bc)}`, `Hosty: ${ipToStr(net + 1)} – ${ipToStr(bc - 1)}`, t === 'host' ? 'Adres mieści się w zakresie hostów' : t === 'net' ? 'To adres sieci — nie można go przypisać hostowi' : 'To adres rozgłoszeniowy — nie można go przypisać hostowi'],
       };
     }
   }
@@ -191,7 +220,11 @@ export function checkAnswer(q: Question, input: string): boolean {
     case 'prefix':
       return s.replace(/^\//, '') === q.answer;
     case 'same-net':
+    case 'host-valid':
       return norm(s) === q.answer;
+    case 'hosts-mask':
+      if (/^\/?\d{1,2}$/.test(s)) return prefixToMask(Number(s.replace('/', ''))) === parseIp(q.answer);
+      return parseIp(s) !== null && parseIp(s) === parseIp(q.answer);
     default:
       return parseIp(s) !== null && parseIp(s) === parseIp(q.answer);
   }

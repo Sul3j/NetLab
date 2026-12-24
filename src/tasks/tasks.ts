@@ -757,7 +757,7 @@ export const TASKS: TaskDef[] = [
     const srv = `192.168.0.${10 + x}`, prn = `192.168.0.${200 + x}`, rsv = `192.168.0.${50 + x}`;
     return {
       id: 't8',
-      title: 'Serwer usług + drukarka sieciowa',
+      title: '8. Serwer usług + drukarka sieciowa',
       level: 'Zaawansowany',
       summary: 'Drukarka z adresem statycznym, DHCP z rezerwacją i opcjami, strefa DNS egzamin.local oraz witryna IIS na porcie 8080.',
       steps: [

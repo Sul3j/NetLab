@@ -69,3 +69,23 @@ każde polecenie (`ping`, PDU, „Sprawdź zadanie”) widzi aktualny stan topol
 - **10 scenariuszy** wzorowanych na arkuszach (`SHEET_PRESETS`, A1–A10) — każdy losuje nowe X przy uruchomieniu.
 - **Tryb egzaminu** (150 min): licznik, Inspektor/lekcje/kalkulator wyłączone, ocena po zakończeniu lub po upływie czasu, próg 75%, historia podejść w `localStorage` (`netlab-exam-history`); trwający egzamin przetrwa odświeżenie strony.
 - **„Znajdź błąd”**: poprawnie skonfigurowana sieć z 1–3 wstrzykniętymi błędami (zła brama, access zamiast trunk, dwa serwery DHCP, zapora, zły kabel bez Auto-MDIX, przełącznik bez IP, zła brama WAN, zły DNS stacji).
+
+## Etap 3 — moduły poza symulatorem sieci
+
+Przycisk **„Moduły”** na górnym pasku otwiera ekran z ośmioma trenerami (`src/modules/ModulesHub.tsx`, nawigacja w `useNav` w `modules/common.ts`). Każdy moduł ładuje się osobno (lazy). W trakcie egzaminu przycisk jest ukryty. Wyniki trafiają do wspólnej historii (`localStorage` → `netlab-trainers`).
+
+| # | Moduł | Logika | Interfejs |
+|---|---|---|---|
+| 14 | Okablowanie T568A/B: wtyk, Keystone, panel, tryb na czas, tester | `cabling.ts` | `CablingTrainer.tsx` |
+| 15 | Adresacja /24–/30, podsieci, adres+X, statystyka słabych tematów | `addressing.ts` | `AddressingTrainer.tsx` |
+| 16 | Windows Server: role, promowanie do DC, OU, użytkownicy (złożoność hasła wg Default Domain Policy), grupy, profil mobilny, folder macierzysty, udziały + NTFS (dziedziczenie, dostęp efektywny), GPO, przydziały FSRM, dołączanie stacji (DNS → DC) | `winserver.ts` | `WinServerTrainer.tsx` |
+| 17 | Terminal Linux: netplan/interfaces, użytkownicy, chmod, isc-dhcp-server, tabela poleceń | `linux/*` | `LinuxTrainer.tsx` |
+| 18 | Skrypty bash i .cmd z parametrami; ocena na czystym systemie + test ukrytymi parametrami | `scripts.ts` | `ScriptsTrainer.tsx` |
+| 19 | Identyfikacja podzespołów: msinfo32, Menedżer urządzeń, dxdiag, CPU-Z, CrystalDiskInfo, lscpu/dmidecode; tabela + ocena wymagań | `hardware.ts` | `HardwareTrainer.tsx` |
+| 20 | Montaż: CPU (gniazdo), RAM dwukanałowo (A2+B2), M.2, PCIe x16, zasilanie 24/8-pin, PCIe, SATA; quiz doboru części | `assembly.ts` | `AssemblyTrainer.tsx` |
+| 21 | Kosztorys: arkusz z formułami (polski zapis: `SUMA`, `ZAOKR`, `;`, przecinek dziesiętny, `$J$1`), format walutowy, „Wypełnij w dół”; ocena odróżnia formuły od wpisanych liczb | `costing.ts` | `CostTrainer.tsx` |
+
+- **Praca w toku** każdego zadania (Windows Server, Linux, skrypty, podzespoły, montaż, kosztorys) jest zapisywana w `localStorage` (`netlab-draft:<moduł>`, `restoreDraft` / `autosaveDraft` w `common.ts`) i przetrwa odświeżenie strony. Zapis opiera się na ziarnie zadania — po zmianie generatora zwiększ `DRAFT_VERSION`.
+- **Historia**: ponowne sprawdzenie tego samego zadania aktualizuje jeden wpis (najlepszy wynik, liczba sprawdzeń). Tam, gdzie sprawdzenie ujawnia odpowiedzi (tabela poleceń, podzespoły), liczy się pierwszy wynik; po użyciu „Rozwiązanie” (skrypty, kosztorys) wynik nie jest zapisywany. Próg zaliczenia modułu: 75%.
+
+Testy: `src/tests/modules.test.ts` (kosztorys, montaż, Windows Server), `scripts.test.ts`, `linux.test.ts`, `modules-tools.test.ts` (adresacja, historia, wersje robocze, Tab, edycja formuł), `modules-render.test.tsx` (render każdego modułu).

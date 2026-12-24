@@ -51,7 +51,7 @@ function StatsView() {
 export function AddressingTrainer() {
   const [mode, setMode] = useState<Mode>('mix');
   const [count, setCount] = useState(10);
-  const [session, setSession] = useState<{ qs: Question[]; i: number; answers: Array<{ input: string; ok: boolean }> } | null>(null);
+  const [session, setSession] = useState<{ qs: Question[]; i: number; answers: Array<{ input: string; ok: boolean }>; total: number; review?: boolean } | null>(null);
   const [input, setInput] = useState('');
   const { record, addRun } = useStats.getState();
   const inp = useRef<HTMLInputElement>(null);
@@ -65,15 +65,16 @@ export function AddressingTrainer() {
     [mode],
   );
 
-  const start = () => {
-    setSession({ qs: [makeQ(newSeed())], i: 0, answers: [] });
+  /** nowa seria albo powtórka podanych pytań */
+  const start = (again?: Question[]) => {
+    setSession({ qs: again ?? [makeQ(newSeed())], i: 0, answers: [], total: again?.length ?? count, review: !!again });
     setInput('');
     setTimeout(() => inp.current?.focus(), 0);
   };
 
   const q = session?.qs[session.i];
   const answered = session && session.answers.length > session.i ? session.answers[session.i] : null;
-  const finished = session && session.answers.length >= count && answered;
+  const finished = session && session.answers.length >= session.total && answered;
 
   const submit = (val = input) => {
     if (!session || !q || answered) return;
@@ -81,7 +82,8 @@ export function AddressingTrainer() {
     record(`addr:${q.kind}`, ok);
     const answers = [...session.answers, { input: val, ok }];
     setSession({ ...session, answers });
-    if (answers.length >= count) {
+    // powtórka błędów nie trafia do historii — odpowiedzi były już pokazane
+    if (answers.length >= count && !session.review) {
       const pct = Math.round((answers.filter((a) => a.ok).length / count) * 100);
       addRun({ module: 'addr', title: `Adresacja: ${mode === 'mix' ? 'mix' : mode === 'weak' ? 'słabe tematy' : QKIND_LABEL[mode]} (${count} zadań)`, percent: pct });
     }
@@ -89,16 +91,19 @@ export function AddressingTrainer() {
 
   const next = () => {
     if (!session) return;
-    setSession({ ...session, qs: [...session.qs, makeQ(newSeed())], i: session.i + 1 });
+    const qs = session.qs.length > session.i + 1 ? session.qs : [...session.qs, makeQ(newSeed())];
+    setSession({ ...session, qs, i: session.i + 1 });
     setInput('');
     setTimeout(() => inp.current?.focus(), 0);
   };
 
   const good = session?.answers.filter((a) => a.ok).length ?? 0;
+  const total = session?.total ?? count;
+  const wrong = session ? session.qs.filter((_, k) => session.answers[k] && !session.answers[k].ok) : [];
 
   return (
     <div className="h-full overflow-auto p-5">
-      <div className="grid grid-cols-[1fr_320px] gap-5 max-w-6xl">
+      <div className="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-5 max-w-6xl">
         <div className="space-y-4">
           <div className="flex items-end gap-3 flex-wrap">
             <label className="text-xs text-slate-400">
@@ -114,12 +119,12 @@ export function AddressingTrainer() {
               Liczba zadań
               <Select value={count} onChange={(v) => (setCount(v), setSession(null))} options={[5, 10, 20, 30].map((n) => ({ value: n, label: String(n) }))} className="w-24 mt-1" />
             </label>
-            <Button variant="primary" onClick={start}>
+            <Button variant="primary" onClick={() => start()}>
               <Play size={14} /> {session ? 'Nowa seria' : 'Start'}
             </Button>
             {session && (
               <Badge color="sky">
-                zadanie {Math.min(session.i + 1, count)}/{count} · poprawne {good}
+                {session.review && 'powtórka · '}zadanie {session.i + 1}/{total} · poprawne {good}
               </Badge>
             )}
           </div>
@@ -143,12 +148,13 @@ export function AddressingTrainer() {
                   <input
                     ref={inp}
                     value={input}
-                    disabled={!!answered}
+                    readOnly={!!answered}
                     placeholder={q.placeholder}
                     spellCheck={false}
                     onChange={(e) => setInput(e.target.value)}
                     onKeyDown={(e) => {
-                      if (e.key === 'Enter') answered ? !finished && next() : submit();
+                      // readOnly zamiast disabled: zablokowane pole gubi fokus i Enter nie przechodził dalej
+                      if (e.key === 'Enter' && !e.repeat) answered ? !finished && next() : submit();
                     }}
                     className={cx(
                       'mono text-lg w-72 rounded-md bg-slate-950 border px-3 py-2 outline-none',
@@ -174,9 +180,11 @@ export function AddressingTrainer() {
                     ))}
                   </div>
                   {!finished && (
-                    <Button variant="primary" onClick={next}>
-                      Następne (Enter)
-                    </Button>
+                    <span ref={(el) => { if (q.choices) el?.querySelector('button')?.focus(); }}>
+                      <Button variant="primary" onClick={next}>
+                        Następne (Enter)
+                      </Button>
+                    </span>
                   )}
                 </div>
               )}
@@ -184,10 +192,33 @@ export function AddressingTrainer() {
           )}
 
           {finished && (
-            <Hint tone={good / count >= 0.75 ? 'ok' : 'warn'}>
-              Koniec serii: {good}/{count} ({Math.round((good / count) * 100)}%).{' '}
-              {good / count < 0.75 ? 'Spróbuj trybu „Ćwicz najsłabsze tematy” — losuje częściej zadania, w których się mylisz.' : 'Świetnie!'}
+            <Hint tone={good / total >= 0.75 ? 'ok' : 'warn'}>
+              Koniec {session.review ? 'powtórki' : 'serii'}: {good}/{total} ({Math.round((good / total) * 100)}%).{' '}
+              {good / total < 0.75 ? 'Spróbuj trybu „Ćwicz najsłabsze tematy” — losuje częściej zadania, w których się mylisz.' : 'Świetnie!'}
             </Hint>
+          )}
+
+          {finished && wrong.length > 0 && (
+            <Section
+              title={`Błędne odpowiedzi (${wrong.length})`}
+              right={
+                <Button size="sm" variant="primary" onClick={() => start(wrong)}>
+                  <RotateCcw size={12} /> Powtórz błędne
+                </Button>
+              }
+            >
+              <ul className="space-y-2 text-xs">
+                {session.qs.map((x, k) => {
+                  const a = session.answers[k];
+                  return a && !a.ok ? (
+                    <li key={k}>
+                      <div className="text-slate-300">{x.text}</div>
+                      <span className="mono text-rose-300">{a.input || '—'}</span> → <span className="mono text-emerald-300">{x.answer}</span>
+                    </li>
+                  ) : null;
+                })}
+              </ul>
+            </Section>
           )}
 
           {session && session.answers.length > 0 && (

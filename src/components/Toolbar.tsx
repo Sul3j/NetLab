@@ -1,8 +1,9 @@
 import { useRef } from 'react';
-import { BookOpen, Calculator, CircleHelp, Download, FilePlus, GraduationCap, Lightbulb, Network, Upload } from 'lucide-react';
+import { BookOpen, Calculator, CircleHelp, Download, FilePlus, GraduationCap, LayoutGrid, Lightbulb, Network, Upload } from 'lucide-react';
 import { useStore } from '../store/store';
 import { Button, Toggle, cx } from './ui';
 import { ExamBar } from './Exam';
+import { useNav } from '../modules/common';
 
 export function Toolbar() {
   const project = useStore((s) => s.project);
@@ -12,6 +13,8 @@ export function Toolbar() {
   const exam = useStore((s) => !!s.exam);
   const { mutate, newProject, loadProject, toggleInspector, setAutoMdix, setTaskPanel, setCalcOpen, setLearnPanel, setTour, log } = useStore.getState();
   const fileRef = useRef<HTMLInputElement>(null);
+  const inModules = useNav((s) => s.hub || s.module !== null);
+  const { showHub, close: closeModules } = useNav.getState();
 
   const exportJson = () => {
     const blob = new Blob([JSON.stringify(project, null, 2)], { type: 'application/json' });
@@ -97,6 +100,9 @@ export function Toolbar() {
       <ExamBar />
       {!exam && (
         <>
+          <Button size="sm" variant={inModules ? 'primary' : 'default'} onClick={() => (inModules ? closeModules() : showHub())} title="Okablowanie, adresacja, Windows Server, Linux, skrypty, sprzęt, kosztorys">
+            <LayoutGrid size={15} /> {inModules ? 'Wróć do sieci' : 'Moduły'}
+          </Button>
           <span data-tour="calc">
             <Button size="sm" variant="ghost" onClick={() => setCalcOpen(true)}>
               <Calculator size={15} /> Kalkulator podsieci

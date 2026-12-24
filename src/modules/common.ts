@@ -53,6 +53,26 @@ export interface ModuleRun {
   title: string;
   percent: number;
   seconds?: number;
+  /** identyfikator konkretnego zadania — kolejne sprawdzenia tego samego zadania nie tworzą nowych wpisów */
+  key?: string;
+  /** liczba sprawdzeń tego samego zadania */
+  tries?: number;
+}
+
+/** Próg zaliczenia — jak na egzaminie praktycznym */
+export const PASS = 75;
+
+export interface RunOptions {
+  /** sprawdzenie ujawnia poprawne odpowiedzi, więc liczy się tylko pierwszy wynik */
+  firstOnly?: boolean;
+}
+
+/** Dopisuje przebieg do historii; to samo zadanie (key) aktualizuje istniejący wpis */
+export function mergeRun(runs: ModuleRun[], r: ModuleRun, o: RunOptions = {}): ModuleRun[] {
+  const old = r.key ? runs.find((x) => x.key === r.key) : undefined;
+  if (!old) return [{ ...r, tries: 1 }, ...runs].slice(0, 200);
+  const percent = o.firstOnly ? old.percent : Math.max(old.percent, r.percent);
+  return [{ ...r, percent, tries: (old.tries ?? 1) + 1 }, ...runs.filter((x) => x !== old)];
 }
 
 interface StatsState {
@@ -62,9 +82,11 @@ interface StatsState {
   /** najlepsze czasy (s) w trybach na czas */
   best: Record<string, number>;
   record: (key: string, ok: boolean) => void;
-  addRun: (r: Omit<ModuleRun, 'date'>) => void;
+  /** zwraca true przy pierwszym sprawdzeniu danego zadania */
+  addRun: (r: Omit<ModuleRun, 'date' | 'tries'>, o?: RunOptions) => boolean;
   setBest: (key: string, sec: number) => boolean;
   reset: (prefix: string) => void;
+  clearAll: () => void;
 }
 
 const LS = 'netlab-trainers';
@@ -95,9 +117,11 @@ export const useStats = create<StatsState>((set, get) => {
       set({ stats: s });
       save();
     },
-    addRun: (r) => {
-      set({ runs: [{ ...r, date: new Date().toLocaleString('pl-PL') }, ...get().runs].slice(0, 200) });
+    addRun: (r, o) => {
+      const first = !r.key || !get().runs.some((x) => x.key === r.key);
+      set({ runs: mergeRun(get().runs, { ...r, date: new Date().toLocaleString('pl-PL') }, o) });
       save();
+      return first;
     },
     setBest: (key, sec) => {
       const b = get().best[key];
@@ -111,7 +135,77 @@ export const useStats = create<StatsState>((set, get) => {
       set({ stats: s, runs: get().runs.filter((r) => !r.module.startsWith(prefix)) });
       save();
     },
+    clearAll: () => {
+      set({ stats: {}, runs: [], best: {} });
+      save();
+    },
   };
 });
 
 export const fmtTime = (sec: number) => `${Math.floor(sec / 60)}:${pad2(Math.floor(sec % 60))}`;
+
+// ---------------------------------------------------------------- wersje robocze (praca w toku przetrwa odświeżenie strony)
+const DRAFT = 'netlab-draft:';
+/** Zwiększ po zmianie generatorów zadań — stare wersje robocze przestaną pasować do ziarna */
+const DRAFT_VERSION = 1;
+
+/** Odtwarza stan modułu; uszkodzony zapis jest pomijany i moduł startuje od nowa */
+export function restoreDraft<D, S>(name: string, restore: (d: D) => S, fresh: () => S): S {
+  try {
+    const j = JSON.parse(localStorage.getItem(DRAFT + name) ?? 'null');
+    if (j?.v === DRAFT_VERSION) return restore(j.data as D);
+  } catch {
+    /* brak localStorage albo uszkodzony zapis */
+  }
+  return fresh();
+}
+
+/** Zapisuje wybraną część stanu po każdej zmianie (z opóźnieniem, aby nie zapisywać przy każdym znaku) */
+export function autosaveDraft<S>(name: string, store: { getState: () => S; subscribe: (f: () => void) => unknown }, select: (s: S) => unknown) {
+  if (typeof window === 'undefined') return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const flush = () => {
+    if (timer === undefined) return;
+    clearTimeout(timer);
+    timer = undefined;
+    try {
+      localStorage.setItem(DRAFT + name, JSON.stringify({ v: DRAFT_VERSION, data: select(store.getState()) }));
+    } catch {
+      /* brak miejsca — praca pozostaje w pamięci */
+    }
+  };
+  store.subscribe(() => {
+    clearTimeout(timer);
+    timer = setTimeout(flush, 400);
+  });
+  window.addEventListener('pagehide', flush);
+}
+
+export function clearDraft(name: string) {
+  try {
+    localStorage.removeItem(DRAFT + name);
+  } catch {
+    /* brak localStorage */
+  }
+}
+
+// ---------------------------------------------------------------- nawigacja między symulatorem a modułami
+export type ModuleId = 'cabling' | 'addressing' | 'winserver' | 'linux' | 'scripts' | 'hardware' | 'assembly' | 'cost';
+
+interface NavState {
+  /** null = symulator sieci */
+  module: ModuleId | null;
+  /** ekran wyboru modułów */
+  hub: boolean;
+  open: (m: ModuleId) => void;
+  showHub: () => void;
+  close: () => void;
+}
+
+export const useNav = create<NavState>((set) => ({
+  module: null,
+  hub: false,
+  open: (module) => set({ module, hub: false }),
+  showHub: () => set({ hub: true, module: null }),
+  close: () => set({ hub: false, module: null }),
+}));

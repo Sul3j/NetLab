@@ -8,6 +8,7 @@ import { runTask, TASKS, type TaskResult } from '../tasks/tasks';
 import { buildSheetProject, groupScores, runSheet, type GroupScore } from '../tasks/sheets';
 import { LESSONS } from '../learn/lessons';
 import { ipToStr } from '../engine/ip';
+import { useNav } from '../modules/common';
 
 export type Tool = { kind: 'select' } | { kind: 'cable'; cable: CableType } | { kind: 'pdu' };
 export type Selection = { kind: 'device'; id: string } | { kind: 'link'; id: string } | null;
@@ -375,6 +376,7 @@ export const useStore = create<State>((set, get) => ({
   setSheetOpen: (v) => set({ sheetOpen: v }),
   startExam: (spec) => {
     if (get().exam) return;
+    useNav.getState().close();
     loadSheetProject(spec);
     const exam: ExamState = { startedAt: Date.now(), durationMin: EXAM_MINUTES, title: spec.title };
     localStorage.setItem(EXAM_KEY, JSON.stringify(exam));

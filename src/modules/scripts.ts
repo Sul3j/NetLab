@@ -998,6 +998,9 @@ export function generateScriptTasks(r: Rng): ScriptTask[] {
 /** Maszyna startowa dla zadań bash */
 export const scriptLinux = () => createMachine({ seed: 3, hostname: 'stanowisko' });
 
+/** Podział wiersza parametrów jak w powłoce: "Jan Kowalski" to jeden parametr */
+export const splitArgs = (s: string): string[] => [...s.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map((m) => m[1] ?? m[2] ?? m[3]);
+
 export function runTask(t: ScriptTask, src: string, args: string[]) {
   const state = t.lang === 'bash' ? scriptLinux() : createWin();
   const r = t.lang === 'bash' ? runBash(state as LinuxMachine, src, args) : runCmd(state as WinMachine, src, args);

@@ -12,16 +12,21 @@ import { LessonChip } from './components/LessonChip';
 import { SheetModal } from './components/SheetView';
 import { ExamResultModal } from './components/Exam';
 import { useStore } from './store/store';
+import { ModulesView } from './modules/ModulesHub';
+import { useNav } from './modules/common';
 
 export default function App() {
   const taskPanel = useStore((s) => s.taskPanel);
   const learnPanel = useStore((s) => s.learnPanel);
+  const inModules = useNav((s) => s.hub || s.module !== null);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
       if (useStore.getState().tourOpen) return;
       if (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT') return;
+      // skróty planszy nie działają w modułach treningowych
+      if (useNav.getState().hub || useNav.getState().module) return;
       const s = useStore.getState();
       if (e.key === 'Escape') {
         if (s.sheetOpen) s.setSheetOpen(false);
@@ -40,6 +45,9 @@ export default function App() {
   return (
     <div className="h-full flex flex-col bg-slate-950 text-slate-200">
       <Toolbar />
+      {inModules ? (
+        <ModulesView />
+      ) : (
       <div className="flex-1 flex min-h-0">
         <Palette />
         <main className="flex-1 flex flex-col min-w-0" data-canvas-host>
@@ -53,6 +61,7 @@ export default function App() {
         {taskPanel && <TaskPanel />}
         {learnPanel && <LearnPanel />}
       </div>
+      )}
       <SubnetCalculator />
       <LessonWatcher />
       <SheetModal />

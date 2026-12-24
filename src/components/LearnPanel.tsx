@@ -95,7 +95,9 @@ export function LearnPanel() {
   const [hint, setHint] = useState(false);
   const lesson = learn ? LESSONS.find((l) => l.id === learn.lessonId) : undefined;
 
-  useEffect(() => setHint(false), [learn?.done, learn?.lessonId]);
+  useEffect(() => {
+    setHint(false);
+  }, [learn?.done, learn?.lessonId]);
 
   const start = (id: string) => {
     if (project.devices.length && !learn && !confirm('Rozpocząć lekcję? Bieżąca topologia zostanie zastąpiona (wyeksportuj ją wcześniej, jeśli chcesz ją zachować).')) return;

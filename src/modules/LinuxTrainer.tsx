@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { create } from 'zustand';
 import { ClipboardCheck, Dices, Save, Terminal as TermIcon, X } from 'lucide-react';
 import { Badge, Button, cx, Hint, Section, Tabs } from '../components/ui';
-import { newSeed, rngFrom, scoreOf, useStats, type ModuleCheck } from './common';
-import { getNode, readFile, writeFile, type LinuxMachine } from './linux/machine';
+import { autosaveDraft, newSeed, restoreDraft, rngFrom, scoreOf, useStats, type ModuleCheck } from './common';
+import { complete } from './linux/complete';
+import { readFile, writeFile, type LinuxMachine } from './linux/machine';
 import { exec, promptOf, type NetHooks, type OutLine } from './linux/shell';
 import { generateCmdTable, generateScenario, gradeCmdTable, type CmdTable, type LinuxScenario, type RowResult } from './linux/tasks';
 
@@ -11,12 +12,16 @@ import { generateCmdTable, generateScenario, gradeCmdTable, type CmdTable, type 
 export function LinuxTerminal({ machine, onChange, hooks, banner, className }: { machine: LinuxMachine; onChange?: () => void; hooks?: NetHooks; banner?: string[]; className?: string }) {
   const [lines, setLines] = useState<OutLine[]>(() => (banner ?? ['Symulowany terminal Linux (bash). Wpisz help, aby zobaczyć polecenia.']).map((text) => ({ text, cls: 'out' })));
   const [input, setInput] = useState('');
-  const [secret, setSecret] = useState(false);
+  const [secret, setSecret] = useState(!!machine.pending);
   const [hIdx, setHIdx] = useState(-1);
   const [edit, setEdit] = useState<{ path: string; text: string } | null>(null);
   const end = useRef<HTMLDivElement>(null);
   const inp = useRef<HTMLInputElement>(null);
-  useEffect(() => end.current?.scrollIntoView({ block: 'end' }), [lines]);
+  // klamry są konieczne: w nowszych przeglądarkach scrollIntoView zwraca Promise,
+  // a React potraktowałby go jako funkcję sprzątającą efektu („destroy is not a function”)
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: 'end' });
+  }, [lines]);
 
   const run = () => {
     const cmd = input;
@@ -65,18 +70,18 @@ export function LinuxTerminal({ machine, onChange, hooks, banner, className }: {
                 setInput(i >= hist.length ? '' : hist[i]);
               } else if (e.key === 'Tab') {
                 e.preventDefault();
-                // proste dopełnianie ścieżek
-                const parts = input.split(' ');
-                const last = parts[parts.length - 1];
-                const d = last.includes('/') ? last.slice(0, last.lastIndexOf('/') + 1) : '';
-                const base = last.slice(d.length);
-                const dirPath = d ? (d.startsWith('/') ? d : `${machine.cwd}/${d}`) : machine.cwd;
-                const n = getNode(machine, dirPath.replace(/\/+$/, '') || '/');
-                const hits = Object.keys(n?.kids ?? {}).filter((k) => k.startsWith(base));
-                if (hits.length === 1) {
-                  parts[parts.length - 1] = d + hits[0] + (n!.kids![hits[0]].t === 'd' ? '/' : '');
-                  setInput(parts.join(' '));
-                }
+                if (secret) return;
+                const c = complete(machine, input);
+                setInput(c.line);
+                if (c.options.length) setLines((l) => [...l, { text: `${promptOf(machine)} ${input}`, cls: 'cmd' }, { text: c.options.join('  '), cls: 'out' }]);
+              } else if (e.key === 'c' && e.ctrlKey && !window.getSelection()?.toString() && e.currentTarget.selectionStart === e.currentTarget.selectionEnd) {
+                // Ctrl+C przerywa wpisywanie (także pytanie o hasło); przy zaznaczonym tekście kopiuje
+                e.preventDefault();
+                setLines((l) => [...l, { text: `${secret ? '' : `${promptOf(machine)} ${input}`}^C`, cls: 'cmd' }]);
+                machine.pending = undefined;
+                setSecret(false);
+                setInput('');
+                setHIdx(-1);
               } else if (e.key === 'l' && e.ctrlKey) {
                 e.preventDefault();
                 setLines([]);
@@ -190,32 +195,56 @@ export function ChmodCalc() {
 
 // ---------------------------------------------------------------- stan modułu (przetrwa przełączanie modułów)
 interface LinuxState {
-  scenario: LinuxScenario | null;
+  seed: number;
+  scenario: LinuxScenario;
   ver: number;
   result: ModuleCheck[] | null;
-  table: CmdTable | null;
+  tableSeed: number;
+  table: CmdTable;
   answers: string[];
   graded: RowResult[] | null;
   set: (p: Partial<LinuxState>) => void;
 }
-const useLinux = create<LinuxState>((set) => ({ scenario: null, ver: 0, result: null, table: null, answers: [], graded: null, set: (p) => set(p) }));
+const newScenario = (seed = newSeed()) => ({ seed, scenario: generateScenario(rngFrom(seed)), result: null });
+const newTable = (tableSeed = newSeed()) => ({ tableSeed, table: generateCmdTable(rngFrom(tableSeed)), answers: [] as string[], graded: null });
+
+interface LinuxDraft {
+  seed: number;
+  machine: LinuxMachine;
+  tableSeed: number;
+  answers: string[];
+}
+const useLinux = create<LinuxState>((set) => ({
+  ...restoreDraft(
+    'linux',
+    (d: LinuxDraft) => {
+      const s = newScenario(d.seed);
+      if (!d.machine.fs || !d.machine.users) throw new Error('niepełny zapis');
+      s.scenario.machine = d.machine;
+      return { ...s, ...newTable(d.tableSeed), answers: d.answers };
+    },
+    () => ({ ...newScenario(), ...newTable() }),
+  ),
+  ver: 0,
+  set: (p) => set(p),
+}));
+// niedokończone pytanie o hasło nie jest zapisywane
+autosaveDraft('linux', useLinux, (s): LinuxDraft => ({ seed: s.seed, machine: { ...s.scenario.machine, pending: undefined }, tableSeed: s.tableSeed, answers: s.answers }));
+
+let sandbox: LinuxMachine | null = null;
 
 function ScenarioTab() {
-  const { scenario, result, set } = useLinux();
+  const { seed, scenario, result, set } = useLinux();
   const addRun = useStats((s) => s.addRun);
-  useEffect(() => {
-    if (!scenario) set({ scenario: generateScenario(rngFrom(newSeed())) });
-  }, [scenario, set]);
-  if (!scenario) return null;
   const sc = scoreOf(result ?? []);
   return (
-    <div className="grid grid-cols-[1fr_380px] gap-4 h-full min-h-0 p-4">
+    <div className="mod-grid grid grid-cols-[1fr_380px] gap-4 h-full min-h-0 p-4">
       <LinuxTerminal
-        key={scenario.x + scenario.distro + scenario.steps[0]}
+        key={seed}
         machine={scenario.machine}
         onChange={() => set({ ver: Date.now() })}
-        className="min-h-0"
-        banner={[`${scenario.distro === 'ubuntu' ? 'Ubuntu 24.04 LTS' : 'Debian GNU/Linux 12'} — zalogowano jako root.`, 'Wpisz help, aby zobaczyć polecenia; man <polecenie> wyświetla krótką pomoc. Pliki edytujesz poleceniem nano.', '']}
+        className="mod-work min-h-0"
+        banner={[`${scenario.distro === 'ubuntu' ? 'Ubuntu 24.04 LTS' : 'Debian GNU/Linux 12'} — zalogowano jako root.`, 'Wpisz help, aby zobaczyć polecenia; man <polecenie> wyświetla krótką pomoc, Tab dopełnia polecenia i ścieżki. Pliki edytujesz poleceniem nano.', '']}
       />
       <div className="overflow-auto space-y-3 min-h-0">
         <Section
@@ -225,7 +254,7 @@ function ScenarioTab() {
             </span>
           }
           right={
-            <Button size="sm" variant="ghost" onClick={() => confirm('Wylosować nowe zadanie? Obecna maszyna zostanie utracona.') && set({ scenario: generateScenario(rngFrom(newSeed())), result: null })}>
+            <Button size="sm" variant="ghost" onClick={() => confirm('Wylosować nowe zadanie? Obecna maszyna zostanie utracona.') && set(newScenario())}>
               <Dices size={13} /> Nowe
             </Button>
           }
@@ -240,7 +269,7 @@ function ScenarioTab() {
             onClick={() => {
               const r = scenario.check(scenario.machine);
               set({ result: r });
-              addRun({ module: 'linux', title: `Linux: konfiguracja serwera (X=${scenario.x})`, percent: scoreOf(r).percent });
+              addRun({ module: 'linux', key: `linux:${seed}`, title: `Linux: konfiguracja serwera (X=${scenario.x})`, percent: scoreOf(r).percent });
             }}
           >
             <ClipboardCheck size={15} /> Sprawdź
@@ -274,13 +303,9 @@ export function CheckList({ checks }: { checks: ModuleCheck[] }) {
 }
 
 function TableTab() {
-  const { table, answers, graded, set } = useLinux();
+  const { table, tableSeed, answers, graded, set } = useLinux();
   const addRun = useStats((s) => s.addRun);
   const record = useStats((s) => s.record);
-  useEffect(() => {
-    if (!table) set({ table: generateCmdTable(rngFrom(newSeed())), answers: [], graded: null });
-  }, [table, set]);
-  if (!table) return null;
   const good = graded?.filter((g) => g.ok).length ?? 0;
   return (
     <div className="p-4 overflow-auto h-full space-y-3 max-w-5xl">
@@ -326,13 +351,14 @@ function TableTab() {
           onClick={() => {
             const g = gradeCmdTable(table, answers);
             set({ graded: g });
-            g.forEach((r, i) => record(`linux-cmd:${table.rows[i].id}`, r.ok));
-            addRun({ module: 'linux', title: 'Linux: tabela poleceń', percent: Math.round((g.filter((x) => x.ok).length / g.length) * 100) });
+            // sprawdzenie pokazuje przykładowe odpowiedzi, więc do statystyk liczy się tylko pierwsze
+            const first = addRun({ module: 'linux', key: `linux-tab:${tableSeed}`, title: 'Linux: tabela poleceń', percent: Math.round((g.filter((x) => x.ok).length / g.length) * 100) }, { firstOnly: true });
+            if (first) g.forEach((r, i) => record(`linux-cmd:${table.rows[i].id}`, r.ok));
           }}
         >
           <ClipboardCheck size={15} /> Sprawdź tabelę
         </Button>
-        <Button variant="ghost" onClick={() => set({ table: generateCmdTable(rngFrom(newSeed())), answers: [], graded: null })}>
+        <Button variant="ghost" onClick={() => (graded || !answers.some(Boolean) || confirm('Wylosować nowy zestaw? Wpisane polecenia zostaną usunięte.')) && set(newTable())}>
           <Dices size={14} /> Nowy zestaw
         </Button>
         {graded && (
@@ -340,16 +366,18 @@ function TableTab() {
             {good}/{graded.length} poprawnych
           </Badge>
         )}
+        <span className="text-[11px] text-slate-500">Do historii trafia wynik pierwszego sprawdzenia.</span>
       </div>
     </div>
   );
 }
 
 function SandboxTab() {
-  const [m] = useState(() => generateScenario(rngFrom(newSeed())).machine);
+  // jedna maszyna na sesję — przełączenie zakładki nie kasuje eksperymentów
+  const [m] = useState(() => (sandbox ??= generateScenario(rngFrom(newSeed())).machine));
   return (
-    <div className="grid grid-cols-[1fr_360px] gap-4 p-4 h-full min-h-0">
-      <LinuxTerminal machine={m} className="min-h-0" banner={['Piaskownica Linux — dowolne eksperymenty, bez oceniania.', '']} />
+    <div className="mod-grid grid grid-cols-[1fr_360px] gap-4 p-4 h-full min-h-0">
+      <LinuxTerminal machine={m} className="mod-work min-h-0" banner={['Piaskownica Linux — dowolne eksperymenty, bez oceniania.', '']} />
       <div className="overflow-auto space-y-3">
         <ChmodCalc />
         <Section title="Ściąga">

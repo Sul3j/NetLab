@@ -108,6 +108,46 @@ describe('zadania INF.02 — rozwiązania wzorcowe dają 100%', () => {
   });
 });
 
+describe('Tryb egzaminacyjny — checklista wykrywa błędy', () => {
+  it('stan startowy żadnego zadania nie jest zaliczony, a każdy punkt ma dodatnią wagę', () => {
+    for (const t of TASKS) {
+      const p = t.build(3);
+      const r = runTask(t, p);
+      expect(r.checks.length, t.id).toBeGreaterThanOrEqual(5);
+      expect(r.checks.every((c) => c.points > 0), t.id).toBe(true);
+      expect(r.percent, t.id).toBeLessThan(100);
+      expect(r.max, t.id).toBe(r.checks.reduce((s, c) => s + c.points, 0));
+    }
+  });
+
+  it('co najmniej 6 zadań, unikalne id i numerowane tytuły', () => {
+    expect(TASKS.length).toBeGreaterThanOrEqual(6);
+    expect(new Set(TASKS.map((t) => t.id)).size).toBe(TASKS.length);
+    TASKS.forEach((t, k) => expect(t.title.startsWith(`${k + 1}.`), t.id).toBe(true));
+  });
+
+  it('T3 — klient ze statycznym adresem zamiast DHCP jest wskazany z powodem', () => {
+    const p = build('t3');
+    setIp(p, 't3-srv', '192.168.10.5');
+    const s = D(p, 't3-srv').services!;
+    s.dhcp.enabled = true;
+    Object.assign(s.dhcp.pool, { start: '192.168.10.100', end: '192.168.10.150', mask: '255.255.255.0', dns: '192.168.10.5' });
+    D(p, 't3-pc1').net!.mode = 'dhcp';
+    const f = score(p).failed.find((x) => x.startsWith('PC2 uzyskał adres z puli DHCP'));
+    expect(f).toMatch(/adres statyczny/);
+    expect(score(p).failed.some((x) => x.startsWith('PC1 uzyskał'))).toBe(false);
+  });
+
+  it('T4 — wszystkie porty w jednym VLAN-ie: brak izolacji jest wykrywany', () => {
+    const p = build('t4');
+    D(p, 't4-sw').sw!.vlans.push({ id: 10, name: 'Administracja' }, { id: 20, name: 'Ksiegowosc' });
+    ['Fa0/1', 'Fa0/2', 'Fa0/3', 'Fa0/4'].forEach((n) => (port(p, 't4-sw', n).accessVlan = 10));
+    const { failed } = score(p);
+    expect(failed.some((x) => x.includes('NIE przechodzi') && x.includes('powinien być zablokowany'))).toBe(true);
+    expect(failed.some((x) => x.startsWith('Port Fa0/3: tryb Access, VLAN 20'))).toBe(true);
+  });
+});
+
 describe('numer stanowiska X (Etap 1, pkt 9)', () => {
   const t = (id: string) => TASKS.find((k) => k.id === id)!;
 

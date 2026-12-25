@@ -2,6 +2,7 @@
 import { Component, lazy, Suspense, type ComponentType, type ReactNode } from 'react';
 import { ArrowLeft, ArrowRight, BarChart3, Cable, Calculator, CircleCheck, Cpu, FileCode2, HardDrive, LayoutGrid, Receipt, RotateCcw, Server, SquareTerminal } from 'lucide-react';
 import { Button, cx } from '../components/ui';
+import { LOGIN, useAccountTasks, type Tasks } from '../konto/storage';
 import { clearDraft, PASS, useNav, useStats, type ModuleId, type ModuleRun } from './common';
 
 const named = <K extends string>(load: () => Promise<Record<K, ComponentType>>, name: K) => lazy(() => load().then((m) => ({ default: m[name] })));
@@ -89,15 +90,19 @@ export interface Progress {
   passed: boolean;
 }
 
-export function progressOf(stat: string, runs: ModuleRun[]): Progress {
-  const mine = runs.filter((r) => r.module.startsWith(stat));
-  const best = mine.length ? Math.max(...mine.map((r) => r.percent)) : null;
-  return { count: mine.length, best, passed: best !== null && best >= PASS };
+/** account: zadania na koncie, także zrobione na innym komputerze */
+export function progressOf(stat: string, runs: ModuleRun[], account: Tasks = {}): Progress {
+  const mine = runs.filter((r) => r.module.startsWith(stat)).map((r) => r.percent);
+  const saved = Object.entries(account)
+    .filter(([id]) => id.startsWith(stat))
+    .map(([, t]) => Math.round(((t.score ?? 0) / (t.maxScore || 100)) * 100));
+  const best = mine.length + saved.length ? Math.max(...mine, ...saved) : null;
+  return { count: Math.max(mine.length, saved.length), best, passed: best !== null && best >= PASS };
 }
 
 /** Co ćwiczyć dalej: najpierw moduły rozpoczęte bez zaliczenia (od najsłabszego), potem nietknięte */
-export function suggestNext(runs: ModuleRun[]): ModDef | null {
-  const todo = MODULES.map((m) => ({ m, p: progressOf(m.stat, runs) })).filter((x) => !x.p.passed);
+export function suggestNext(runs: ModuleRun[], account: Tasks = {}): ModDef | null {
+  const todo = MODULES.map((m) => ({ m, p: progressOf(m.stat, runs, account) })).filter((x) => !x.p.passed);
   const started = todo.filter((x) => x.p.best !== null).sort((a, b) => a.p.best! - b.p.best!);
   return (started[0] ?? todo[0])?.m ?? null;
 }
@@ -107,14 +112,16 @@ const scoreColor = (p: number) => (p >= PASS ? 'text-emerald-400' : p >= 50 ? 't
 function Hub() {
   const open = useNav((s) => s.open);
   const runs = useStats((s) => s.runs);
-  const passed = MODULES.filter((m) => progressOf(m.stat, runs).passed).length;
-  const next = suggestNext(runs);
+  const saved = useAccountTasks();
+  const passed = MODULES.filter((m) => progressOf(m.stat, runs, saved).passed).length;
+  const next = suggestNext(runs, saved);
   return (
     <div className="h-full overflow-auto p-6">
       <div className="max-w-6xl mx-auto space-y-6">
         <div>
           <h1 className="text-xl font-semibold text-slate-100">Moduły INF.02 poza symulatorem sieci</h1>
           <p className="text-sm text-slate-400 mt-1">Ćwiczenia na części egzaminu, które nie dotyczą samej konfiguracji sieci: okablowanie, serwery, skrypty, sprzęt i kosztorys.</p>
+          {LOGIN && <p className="text-xs text-slate-500 mt-1">Na koncie zapisują się wyniki. Projekt sieci, prace w toku i historia są tylko w tej przeglądarce i znikną po wylogowaniu.</p>}
         </div>
         <div className="rounded-xl border border-slate-800 bg-slate-900/40 p-4 flex items-center gap-4 flex-wrap">
           <div className="flex-1 min-w-52 space-y-1.5">
@@ -135,7 +142,7 @@ function Hub() {
         </div>
         <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-3">
           {MODULES.map((m) => {
-            const { count, best, passed: ok } = progressOf(m.stat, runs);
+            const { count, best, passed: ok } = progressOf(m.stat, runs, saved);
             return (
               <button
                 key={m.id}
@@ -168,7 +175,7 @@ function RecentRuns() {
     <div className="rounded-xl border border-slate-800 bg-slate-900/40 p-4">
       <div className="flex items-center gap-2 text-sm font-semibold text-slate-200 mb-2">
         <BarChart3 size={15} /> <span className="flex-1">Ostatnie wyniki</span>
-        <Button size="sm" variant="ghost" onClick={() => confirm('Usunąć historię, statystyki i rekordy wszystkich modułów?') && clearAll()}>
+        <Button size="sm" variant="ghost" onClick={() => confirm(LOGIN ? 'Usunąć historię, statystyki i rekordy z tej przeglądarki? Wyniki zapisane na koncie zostaną.' : 'Usunąć historię, statystyki i rekordy wszystkich modułów?') && clearAll()}>
           <RotateCcw size={12} /> Wyczyść
         </Button>
       </div>
@@ -225,6 +232,7 @@ class ModuleBoundary extends Component<{ children: ReactNode; module: ModuleId |
 export function ModulesView() {
   const { module, hub, showHub, close, open } = useNav();
   const runs = useStats((s) => s.runs);
+  const saved = useAccountTasks();
   if (!module && !hub) return null;
   const def = MODULES.find((m) => m.id === module);
   return (
@@ -249,7 +257,7 @@ export function ModulesView() {
             className={cx('flex items-center gap-1.5 px-2 py-1 rounded text-xs cursor-pointer whitespace-nowrap', module === m.id ? 'bg-sky-900/60 text-sky-200' : 'text-slate-400 hover:bg-slate-800')}
           >
             {m.title}
-            {progressOf(m.stat, runs).passed && <CircleCheck size={12} className="text-emerald-400" aria-label="zaliczony" />}
+            {progressOf(m.stat, runs, saved).passed && <CircleCheck size={12} className="text-emerald-400" aria-label="zaliczony" />}
           </button>
         ))}
       </div>

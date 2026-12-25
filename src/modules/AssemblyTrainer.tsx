@@ -930,7 +930,7 @@ function QuizTab() {
                     const next = { ...ans, [q.id]: i };
                     setAns(next);
                     record(`asm:${q.id}`, i === q.answer);
-                    if (qs.every((x) => next[x.id] !== undefined)) addRun({ module: 'asm', title: 'Dobór części (quiz)', percent: Math.round((qs.filter((x) => next[x.id] === x.answer).length / qs.length) * 100) });
+                    if (qs.every((x) => next[x.id] !== undefined)) addRun({ module: 'asm', task: 'asm:czesci', title: 'Dobór części (quiz)', percent: Math.round((qs.filter((x) => next[x.id] === x.answer).length / qs.length) * 100) });
                   }}
                   className={cx(
                     'text-left text-xs rounded-lg border px-2 py-1.5 cursor-pointer disabled:cursor-default transition-colors',

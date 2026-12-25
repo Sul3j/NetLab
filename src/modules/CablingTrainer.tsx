@@ -359,7 +359,7 @@ function TimedMode() {
     const isBest = r.ok && setBest(`cabling-time:${job}`, sec);
     setDone({ ...r, sec, best: isBest });
     setTesting(true);
-    addRun({ module: 'cabling', title: `Na czas: ${JOB_LABEL[job]}`, percent: r.ok ? 100 : 0, seconds: sec });
+    addRun({ module: 'cabling', task: `cabling:czas:${job}`, title: `Na czas: ${JOB_LABEL[job]}`, percent: r.ok ? 100 : 0, seconds: sec });
   };
   const cur = side === 0 ? a : b;
   const [sa, sb] = jobEnds(job);
@@ -466,7 +466,7 @@ function DiagnoseMode() {
               const ok = o === c.answer;
               const s = { ok: score.ok + (ok ? 1 : 0), all: score.all + 1 };
               setScore(s);
-              if (s.all === DIAG_SERIES) addRun({ module: 'cabling', title: `Diagnoza testerem (${DIAG_SERIES} kabli)`, percent: Math.round((s.ok / s.all) * 100) });
+              if (s.all === DIAG_SERIES) addRun({ module: 'cabling', task: 'cabling:diagnoza', title: `Diagnoza testerem (${DIAG_SERIES} kabli)`, percent: Math.round((s.ok / s.all) * 100) });
               record(`cabling-diag:${c.answer}`, ok);
             }}
             className={cx(

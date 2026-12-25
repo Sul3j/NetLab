@@ -9,6 +9,8 @@ import { buildSheetProject, groupScores, runSheet, type GroupScore } from '../ta
 import { LESSONS } from '../learn/lessons';
 import { ipToStr } from '../engine/ip';
 import { useNav } from '../modules/common';
+import { account, HISTORY_KEY, LESSONS_KEY, sheetId } from '../konto';
+import { completedLessonsOf, LOGIN, PROJECT_KEY as STORAGE_KEY, report, storage } from '../konto/storage';
 
 export type Tool = { kind: 'select' } | { kind: 'cable'; cable: CableType } | { kind: 'pdu' };
 export type Selection = { kind: 'device'; id: string } | { kind: 'link'; id: string } | null;
@@ -121,13 +123,11 @@ interface State {
   clearExamHistory: () => void;
 }
 
-const STORAGE_KEY = 'netlab-inf02-project';
 const EXAM_KEY = 'netlab-exam';
-const HISTORY_KEY = 'netlab-exam-history';
 
 function loadSaved(): Project {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = storage.getItem(STORAGE_KEY);
     if (raw) return normalizeProject(JSON.parse(raw));
   } catch {
     /* uszkodzony zapis – start od zera */
@@ -136,11 +136,10 @@ function loadSaved(): Project {
 }
 
 let animId = 0;
-const LESSONS_KEY = 'netlab-completed-lessons';
 const WELCOME_KEY = 'netlab-welcome-seen';
 const readJson = <T,>(k: string, def: T): T => {
   try {
-    const r = localStorage.getItem(k);
+    const r = storage.getItem(k);
     return r ? (JSON.parse(r) as T) : def;
   } catch {
     return def;
@@ -156,7 +155,7 @@ export const useStore = create<State>((set, get) => ({
   view: { x: 40, y: 40, zoom: 1 },
   logs: [],
   anim: null,
-  inspector: !localStorage.getItem(EXAM_KEY),
+  inspector: !storage.getItem(EXAM_KEY),
   terminals: {},
   taskPanel: false,
   taskResult: null,
@@ -164,7 +163,7 @@ export const useStore = create<State>((set, get) => ({
   events: {},
   learnPanel: false,
   learn: null,
-  completedLessons: readJson<string[]>(LESSONS_KEY, []),
+  completedLessons: LOGIN ? completedLessonsOf(account.state.tasks) : readJson<string[]>(LESSONS_KEY, []),
   tourOpen: false,
   welcomeOpen: !localStorage.getItem(WELCOME_KEY),
   fitRequest: 0,
@@ -311,6 +310,7 @@ export const useStore = create<State>((set, get) => ({
     if (!t && !p.sheet) return;
     const r = p.sheet ? runSheet(p) : runTask(t!, p);
     set({ taskResult: r });
+    report({ task: p.sheet ? `arkusz:${sheetId(p.sheet)}` : `zadanie:${t!.id}`, status: r.percent === 100 ? 'completed' : 'attempted', score: r.score, maxScore: r.max });
     get().track('task-check');
     get().log(r.percent === 100 ? 'ok' : 'info', `Sprawdzenie zadania: ${r.score}/${r.max} pkt (${r.percent}%)`);
   },
@@ -358,7 +358,8 @@ export const useStore = create<State>((set, get) => ({
     if (done >= l.steps.length && !get().completedLessons.includes(l.id)) {
       const completed = [...get().completedLessons, l.id];
       set({ completedLessons: completed });
-      localStorage.setItem(LESSONS_KEY, JSON.stringify(completed));
+      if (LOGIN) report({ task: `lekcja:${l.id}`, status: 'completed' });
+      else storage.setItem(LESSONS_KEY, JSON.stringify(completed));
       get().log('ok', `Lekcja ukończona: ${l.title}`);
     }
   },
@@ -379,7 +380,7 @@ export const useStore = create<State>((set, get) => ({
     useNav.getState().close();
     loadSheetProject(spec);
     const exam: ExamState = { startedAt: Date.now(), durationMin: EXAM_MINUTES, title: spec.title };
-    localStorage.setItem(EXAM_KEY, JSON.stringify(exam));
+    storage.setItem(EXAM_KEY, JSON.stringify(exam));
     set({ exam, inspector: false, learnPanel: false, learn: null, calcOpen: false, taskPanel: false, examResult: null, logs: [] });
     get().log('info', `Rozpoczęto egzamin (${EXAM_MINUTES} min): ${spec.title}. Inspektor wyłączony, ocena po zakończeniu.`);
   },
@@ -388,7 +389,7 @@ export const useStore = create<State>((set, get) => ({
     if (!ex) return;
     const p = get().project;
     const r = p.sheet ? runSheet(p) : null;
-    localStorage.removeItem(EXAM_KEY);
+    storage.removeItem(EXAM_KEY);
     set({ exam: null, inspector: true });
     if (!r) return;
     const rec: ExamRecord = {
@@ -403,14 +404,15 @@ export const useStore = create<State>((set, get) => ({
       groups: groupScores(r.checks),
       faults: p.sheet?.faults?.length,
     };
+    report({ task: `egzamin:${sheetId(p.sheet!)}`, status: rec.passed ? 'completed' : 'attempted', score: r.score, maxScore: r.max });
     const history = [rec, ...get().examHistory].slice(0, 50);
-    localStorage.setItem(HISTORY_KEY, JSON.stringify(history));
+    storage.setItem(HISTORY_KEY, JSON.stringify(history));
     set({ examHistory: history, examResult: { ...rec, result: r }, taskResult: r });
     get().log(rec.passed ? 'ok' : 'error', `${auto ? 'Koniec czasu! ' : ''}Egzamin zakończony: ${r.score}/${r.max} pkt (${r.percent}%) – ${rec.passed ? 'ZDANY' : 'NIEZDANY'} (próg ${EXAM_PASS}%)`);
   },
   closeExamResult: () => set({ examResult: null }),
   clearExamHistory: () => {
-    localStorage.removeItem(HISTORY_KEY);
+    storage.removeItem(HISTORY_KEY);
     set({ examHistory: [] });
   },
 }));
@@ -433,12 +435,19 @@ function loadSheetProject(spec: SheetSpec) {
   });
 }
 
+// Lekcje ukończone na koncie (np. po dołączeniu postępów z przeglądarki)
+if (LOGIN)
+  account.subscribe((s) => {
+    const done = completedLessonsOf(s.tasks);
+    if (s.login === LOGIN && done.length !== useStore.getState().completedLessons.length) useStore.setState({ completedLessons: done });
+  });
+
 // Autozapis projektu
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 useStore.subscribe((s, prev) => {
   if (s.project === prev.project) return;
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => localStorage.setItem(STORAGE_KEY, JSON.stringify(s.project)), 400);
+  saveTimer = setTimeout(() => storage.setItem(STORAGE_KEY, JSON.stringify(s.project)), 400);
 });
 
 let modelCache: { p: Project; m: NetworkModel } | null = null;

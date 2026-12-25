@@ -1,6 +1,8 @@
 // ===== Wspólne narzędzia modułów treningowych (Etap 3) =====
 import { create } from 'zustand';
 import { rngFrom, type Rng } from '../tasks/sheets';
+import { taskOfRun, TRAINERS_KEY as LS } from '../konto';
+import { carriedModule, DRAFT, report, storage } from '../konto/storage';
 
 export { rngFrom };
 export type { Rng };
@@ -55,6 +57,8 @@ export interface ModuleRun {
   seconds?: number;
   /** identyfikator konkretnego zadania — kolejne sprawdzenia tego samego zadania nie tworzą nowych wpisów */
   key?: string;
+  /** stałe id zadania na koncie ucznia; potrzebne tylko bez `key` (zob. taskOfRun) */
+  task?: string;
   /** liczba sprawdzeń tego samego zadania */
   tries?: number;
 }
@@ -89,10 +93,9 @@ interface StatsState {
   clearAll: () => void;
 }
 
-const LS = 'netlab-trainers';
 const load = (): Pick<StatsState, 'stats' | 'runs' | 'best'> => {
   try {
-    const j = JSON.parse(localStorage.getItem(LS) ?? '');
+    const j = JSON.parse(storage.getItem(LS) ?? '');
     return { stats: j.stats ?? {}, runs: j.runs ?? [], best: j.best ?? {} };
   } catch {
     return { stats: {}, runs: [], best: {} };
@@ -103,7 +106,7 @@ export const useStats = create<StatsState>((set, get) => {
   const save = () => {
     const { stats, runs, best } = get();
     try {
-      localStorage.setItem(LS, JSON.stringify({ stats, runs, best }));
+      storage.setItem(LS, JSON.stringify({ stats, runs, best }));
     } catch {
       /* brak localStorage (testy) */
     }
@@ -121,6 +124,8 @@ export const useStats = create<StatsState>((set, get) => {
       const first = !r.key || !get().runs.some((x) => x.key === r.key);
       set({ runs: mergeRun(get().runs, { ...r, date: new Date().toLocaleString('pl-PL') }, o) });
       save();
+      const task = taskOfRun(r);
+      if (task && (first || !o?.firstOnly)) report({ task, status: r.percent >= PASS ? 'completed' : 'attempted', score: r.percent, maxScore: 100 });
       return first;
     },
     setBest: (key, sec) => {
@@ -145,14 +150,13 @@ export const useStats = create<StatsState>((set, get) => {
 export const fmtTime = (sec: number) => `${Math.floor(sec / 60)}:${pad2(Math.floor(sec % 60))}`;
 
 // ---------------------------------------------------------------- wersje robocze (praca w toku przetrwa odświeżenie strony)
-const DRAFT = 'netlab-draft:';
 /** Zwiększ po zmianie generatorów zadań — stare wersje robocze przestaną pasować do ziarna */
 const DRAFT_VERSION = 1;
 
 /** Odtwarza stan modułu; uszkodzony zapis jest pomijany i moduł startuje od nowa */
 export function restoreDraft<D, S>(name: string, restore: (d: D) => S, fresh: () => S): S {
   try {
-    const j = JSON.parse(localStorage.getItem(DRAFT + name) ?? 'null');
+    const j = JSON.parse(storage.getItem(DRAFT + name) ?? 'null');
     if (j?.v === DRAFT_VERSION) return restore(j.data as D);
   } catch {
     /* brak localStorage albo uszkodzony zapis */
@@ -169,7 +173,7 @@ export function autosaveDraft<S>(name: string, store: { getState: () => S; subsc
     clearTimeout(timer);
     timer = undefined;
     try {
-      localStorage.setItem(DRAFT + name, JSON.stringify({ v: DRAFT_VERSION, data: select(store.getState()) }));
+      storage.setItem(DRAFT + name, JSON.stringify({ v: DRAFT_VERSION, data: select(store.getState()) }));
     } catch {
       /* brak miejsca — praca pozostaje w pamięci */
     }
@@ -183,7 +187,7 @@ export function autosaveDraft<S>(name: string, store: { getState: () => S; subsc
 
 export function clearDraft(name: string) {
   try {
-    localStorage.removeItem(DRAFT + name);
+    storage.removeItem(DRAFT + name);
   } catch {
     /* brak localStorage */
   }
@@ -203,7 +207,7 @@ interface NavState {
 }
 
 export const useNav = create<NavState>((set) => ({
-  module: null,
+  module: carriedModule as ModuleId | null,
   hub: false,
   open: (module) => set({ module, hub: false }),
   showHub: () => set({ hub: true, module: null }),

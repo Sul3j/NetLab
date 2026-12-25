@@ -2,6 +2,8 @@ import { useRef } from 'react';
 import { BookOpen, Calculator, CircleHelp, Download, FilePlus, GraduationCap, LayoutGrid, Lightbulb, Network, Upload } from 'lucide-react';
 import { useStore } from '../store/store';
 import { Button, Toggle, cx } from './ui';
+import { AccountButton } from './AccountButton';
+import { LOGIN } from '../konto/storage';
 import { ExamBar } from './Exam';
 import { useNav } from '../modules/common';
 
@@ -36,7 +38,9 @@ export function Toolbar() {
   };
 
   return (
-    <header className="h-12 shrink-0 flex items-center gap-3 px-3 border-b border-slate-800 bg-slate-950">
+    // Pasek narzędzi wypełnia ekran 1366 px, więc na węższych ekranach konto trafia do osobnego wiersza nad nim
+    <div className="shrink-0 flex flex-wrap-reverse items-center border-b border-slate-800 bg-slate-950">
+    <header className="h-12 grow basis-[min(1410px,100%)] min-w-0 flex items-center gap-3 px-3">
       <div className="flex items-center gap-2 pr-2">
         <div className="w-7 h-7 rounded-md bg-gradient-to-br from-sky-500 to-emerald-500 flex items-center justify-center">
           <Network size={16} className="text-white" />
@@ -126,5 +130,8 @@ export function Toolbar() {
         </Button>
       </span>
     </header>
+    {/* w trakcie egzaminu gość nie może się przez pomyłkę przelogować; zalogowany zawsze może się wylogować */}
+    {(LOGIN || !exam) && <span className="ml-auto px-3 py-0.5"><AccountButton /></span>}
+    </div>
   );
 }

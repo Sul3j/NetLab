@@ -89,3 +89,12 @@ Przycisk **„Moduły”** na górnym pasku otwiera ekran z ośmioma trenerami (
 - **Historia**: ponowne sprawdzenie tego samego zadania aktualizuje jeden wpis (najlepszy wynik, liczba sprawdzeń). Tam, gdzie sprawdzenie ujawnia odpowiedzi (tabela poleceń, podzespoły), liczy się pierwszy wynik; po użyciu „Rozwiązanie” (skrypty, kosztorys) wynik nie jest zapisywany. Próg zaliczenia modułu: 75%.
 
 Testy: `src/tests/modules.test.ts` (kosztorys, montaż, Windows Server), `scripts.test.ts`, `linux.test.ts`, `modules-tools.test.ts` (adresacja, historia, wersje robocze, Tab, edycja formuł), `modules-render.test.tsx` (render każdego modułu).
+
+## Konto ucznia (opcjonalne)
+
+Bez konta wszystko działa jak dotąd, a wyniki są tylko w przeglądarce. Po zalogowaniu na szybkie-kursiki.pl wyniki lekcji, zadań, arkuszy, egzaminów i modułów zapisują się na koncie.
+
+- `src/konto/sk-konto.js` i `public/sk-wyloguj.html` to kopie z repo `szybkie-kursiki` (`students/client/`). Poprawki rób tam.
+- `src/konto/index.ts`: id zadań i postępy bez konta. `src/konto/storage.ts`: pamięć przeglądarki osobna dla konta; **dane ucznia zapisuj przez `storage`, nie przez `localStorage`**.
+- `main.tsx` najpierw ustala konto, potem ładuje aplikację. Zmiana konta przeładowuje stronę.
+- Po dodaniu zadania: `node scripts/lista-zadan.mjs > ~/szybkie-kursiki/students/catalog/net-lab.json`. Id istniejących zadań nie zmieniaj.

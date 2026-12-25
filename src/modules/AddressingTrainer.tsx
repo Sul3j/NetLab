@@ -85,7 +85,7 @@ export function AddressingTrainer() {
     // powtórka błędów nie trafia do historii — odpowiedzi były już pokazane
     if (answers.length >= count && !session.review) {
       const pct = Math.round((answers.filter((a) => a.ok).length / count) * 100);
-      addRun({ module: 'addr', title: `Adresacja: ${mode === 'mix' ? 'mix' : mode === 'weak' ? 'słabe tematy' : QKIND_LABEL[mode]} (${count} zadań)`, percent: pct });
+      addRun({ module: 'addr', task: `addr:${mode}`, title: `Adresacja: ${mode === 'mix' ? 'mix' : mode === 'weak' ? 'słabe tematy' : QKIND_LABEL[mode]} (${count} zadań)`, percent: pct });
     }
   };
 

@@ -1,0 +1,10 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="robots" content="noindex">
+<title>Wylogowanie</title>
+<!-- Otwierana w ukrytej ramce przez szybkie-kursiki.pl/konto/wylogowano/. Usuwa z tej domeny dane kont, nie rusza postępów gościa. -->
+<script>
+  try {
+    Object.keys(localStorage).forEach(function (key) { if (key.indexOf('sk:') === 0) localStorage.removeItem(key) })
+  } catch (e) { /* brak dostępu do localStorage */ }
+</script>

@@ -34,11 +34,14 @@ async function main() {
     gone = true;
     root.unmount();
     // Przycisk „Wyloguj” sam przechodzi zaraz na stronę główną; wtedy przeładowanie tylko by przeszkodziło
-    if (!leaving) {
-      session.set(true);
-      location.reload();
-    }
+    if (!leaving) restart();
   };
+  const restart = () => {
+    session.set(true);
+    location.reload();
+  };
+  // „Wstecz” po wylogowaniu: przeglądarka przywraca z pamięci starą, już pustą stronę
+  window.addEventListener('pageshow', (e) => { if (e.persisted && gone) restart(); });
   let leaving = false;
   const logout = account.logout.bind(account);
   account.logout = async (o) => {

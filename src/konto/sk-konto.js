@@ -39,7 +39,7 @@ export class Account {
    */
   constructor({ tool, portal = 'https://szybkie-kursiki.pl', guest = null, timeout = 5000 }) {
     Object.assign(this, { tool, portal, guest, timeout })
-    /** status: 'unknown' | 'guest' | 'student' | 'offline' (API nie odpowiada, działamy jak dla gościa) */
+    /** status: 'unknown' | 'guest' | 'student' | 'offline' (API nie odpowiada albo konta są wyłączone, działamy jak dla gościa) */
     this.state = { status: 'unknown', login: null, tasks: {}, pending: 0, offer: [] }
     this.listeners = new Set()
     this.retryDelay = 5000
@@ -265,7 +265,7 @@ export class AccountElement extends (globalThis.HTMLElement ?? class {}) {
 
   render() {
     const { status, login, pending, offer } = this.account.state
-    this.hidden = status === 'offline'
+    this.hidden = status === 'unknown' || status === 'offline' // konta wyłączone na serwerze = też 'offline'
     this.bar.replaceChildren()
     if (status === 'student') {
       const name = document.createElement('b')

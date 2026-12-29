@@ -290,7 +290,8 @@ function bashExpand(env: BEnv, s: string): string {
 
 /** Rozwinięcie listy pętli for: {1..5}, słowa, cudzysłowy */
 function forList(env: BEnv, list: string): string[] {
-  const e = bashExpand(env, list);
+  // "$@" to osobne słowo dla każdego parametru, a nie jeden napis
+  const e = bashExpand(env, list.replace(/"\$(?:@|\{@\})"/g, () => env.args.map((a) => `"${a}"`).join(' ')));
   const words: string[] = [];
   for (const w of e.match(/"[^"]*"|'[^']*'|\S+/g) ?? []) {
     const br = /^(.*)\{(-?\d+)\.\.(-?\d+)\}(.*)$/.exec(w);
@@ -420,6 +421,13 @@ function runBashCmd(env: BEnv, text: string) {
       env.vars[am[1]] = am[2] === '++' ? String(Number(env.vars[am[1]] ?? 0) + 1) : am[2] === '--' ? String(Number(env.vars[am[1]] ?? 0) - 1) : String(arith(am[3], (x) => bashVar(env, x)));
       return;
     }
+  }
+  const sh = /^shift(?:\s+(\d+))?$/.exec(text);
+  if (sh) {
+    const n = Number(sh[1] ?? 1);
+    env.lastCode = n > env.args.length ? 1 : 0;
+    if (!env.lastCode) env.args = env.args.slice(n);
+    return;
   }
   const ex = /^exit(?:\s+(\d+))?$/.exec(text);
   if (ex) {

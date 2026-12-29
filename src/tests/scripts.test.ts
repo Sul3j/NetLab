@@ -32,6 +32,13 @@ describe('skrypty — ocena', () => {
     expect(findUser(m, 'ab2')).toBeTruthy();
   });
 
+  it('bash: "$@" daje osobne słowa, a shift usuwa pierwszy parametr', () => {
+    const lines = (src: string) => runBash(scriptLinux(), src, ['g', 'a', 'b']).out.map((l) => l.text);
+    expect(lines('for u in "$@"; do echo "[$u]"; done')).toEqual(['[g]', '[a]', '[b]']);
+    expect(lines('for u; do echo $u; done')).toEqual(['g', 'a', 'b']);
+    expect(lines('g=$1\nshift\nfor u in "$@"; do echo $g-$u; done\necho $#')).toEqual(['g-a', 'g-b', '2']);
+  });
+
   it('cmd: for /L i net user', () => {
     const w = createWin();
     const r = runCmd(w, '@echo off\nfor /L %%i in (1,1,%1) do net user u%%i P@ss /add', ['3']);

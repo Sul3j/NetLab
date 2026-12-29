@@ -14,11 +14,18 @@ import { ExamResultModal } from './components/Exam';
 import { useStore } from './store/store';
 import { ModulesView } from './modules/ModulesHub';
 import { useNav } from './modules/common';
+import { followHash } from './link';
 
 export default function App() {
   const taskPanel = useStore((s) => s.taskPanel);
   const learnPanel = useStore((s) => s.learnPanel);
   const inModules = useNav((s) => s.hub || s.module !== null);
+
+  useEffect(() => {
+    followHash();
+    window.addEventListener('hashchange', followHash);
+    return () => window.removeEventListener('hashchange', followHash);
+  }, []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
